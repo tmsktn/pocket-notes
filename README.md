@@ -37,6 +37,8 @@ browser storage instead.
 - Type `/` for headings, tasks, tables, due dates and templates, and `[[` to link notes.
 - **Tasks** lists every open `- [ ]` across all notes by due date. It reads and writes the Obsidian
   Tasks format (`📅 ⏳ 🛫 ✅ 🔁 ⏫`), including repeating tasks.
+- `#tags`, inline or in frontmatter, show as pills. Click one, or **Tags** in the sidebar, to see the notes
+  that have it. `#work` also finds nested tags like `#work/meeting`. In Tasks, clicking a tag filters the list.
 - Daily notes, templates (`Templates` or Foam's `.foam/templates`), backlinks, outline, tags, search,
   and pasted images (saved in `attachments`).
 - Renaming a note updates `[[links]]` to it. Deleted notes go to `.trash` in your notes folder.

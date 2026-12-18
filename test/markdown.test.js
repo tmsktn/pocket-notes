@@ -53,6 +53,13 @@ test('Windows-unsafe names are refused', () => {
   for (const b of ['a:b.md', 'CON.md', 'x/ .md', 'a?.md', '../x.md', 'dot.', '']) assert.ok(m.badPath(b), b);
   assert.equal(m.badPath('Daily/2026-12-17.md'), null);
 });
+test('tags: found outside code, matched whole and nested, any case', () => {
+  assert.deepEqual(m.tagsIn('#a and #Work/Meeting, `#code` x#no #123 #1st (#in)'), ['a', 'Work/Meeting', '1st']);
+  assert.deepEqual([...m.analyze('---\ntags: [fm]\n---\n# Heading\n#tag ##no\n```\n#nope\n```').tags], ['fm', 'tag']);
+  for (const [tag, q, hit] of [['work', '#work', true], ['Work/meeting', '#work', true], ['workshop', '#work', false],
+    ['work', '#Work/', true], ['work/a/b', 'work/a', true], ['work', '#work/a', false], ['x', '#', false]]) assert.equal(m.tagMatches(tag, q), hit, `${tag} ${q}`);
+  assert.ok(m.isTagQuery('#work/a') && !m.isTagQuery('#work stuff') && !m.isTagQuery('#') && !m.isTagQuery('#12'));
+});
 test('templates', () => {
   assert.equal(m.fillTemplate('{{date}} {{title}} ${FOAM_DATE_YEAR} $FOAM_TITLE ${FOAM_X}', 'T', new Date(2026, 11, 17)),
     '2026-12-17 T 2026 T ${FOAM_X}');
