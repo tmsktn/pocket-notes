@@ -2,6 +2,7 @@ import { Vault, Conflict, dirname, basename, stem, join } from './vault.js';
 import { EditorView, makeState, el, renderInline, wrap, block, insertBlock, link, TABLE } from './editor.js';
 import { Book, embedded, choose } from './book.js';
 import { createZip } from './zip.js';
+import { tagsIn, tagMatches, isTagQuery } from './markdown.js';
 import { ymd, addDays, parseYmd, toggleTask, setDue, retargetLinks, fillTemplate, badPath } from './markdown.js';
 
 const $ = id => document.getElementById(id);
@@ -254,7 +255,7 @@ const ICONS = {
   quote: 'M5 5v14M10 8h9M10 12h9M10 16h6', link: 'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1',
   table: 'M4 5h16v14H4zM4 10h16M4 14.500h16M12 5v14', ul: 'M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01', check: 'M4 4h16v16H4zM8 12l3 3 5-6',
   aside: 'M4 5h16v14H4zM15 5v14', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', back: 'M14 6l-6 6 6 6', fwd: 'M10 6l6 6-6 6', dots: 'M6 12h.01M12 12h.01M18 12h.01',
-  code: 'M9 7l-5 5 5 5M15 7l5 5-5 5', save: 'M12 4v11M7 10l5 5 5-5M5 20h14', folder: 'M3 6h6l2 2h10v11H3z',
+  code: 'M9 7l-5 5 5 5M15 7l5 5-5 5', tag: 'M4 4h7l9 9-7 7-9-9zM8 8h.01', save: 'M12 4v11M7 10l5 5 5-5M5 20h14', folder: 'M3 6h6l2 2h10v11H3z',
 };
 function icon(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -274,6 +275,7 @@ function shell() {
       el('button', { class: 'go', id: 'go-tasks', onclick: guard(async () => { await flush(); showTasks(); }) }, icon('tasks'), 'Tasks', el('span', { id: 'count' })),
       el('button', { class: 'go', title: 'Alt+D', onclick: openDaily }, icon('today'), 'Today’s note'),
       el('button', { class: 'go', title: 'Alt+N', onclick: () => newNote() }, icon('new'), 'New note'),
+      el('button', { class: 'go', title: 'Every tag in your notes', onclick: () => searchTag('') }, icon('tag'), 'Tags'),
       el('div', { id: 'tree' }),
       el('button', { class: 'go', id: 'filestate', onclick: saveFile }, icon('save'), el('span'))),
     el('main', {},
@@ -300,13 +302,16 @@ function drawTree() {
   $('count').textContent = open || '';
   $('count').title = open ? `${open} due or overdue` : '';
   $('go-tasks').ariaCurrent = screen === 'tasks' ? 'page' : null;
+  if (q === '#') return drawTags(box);
   if (q) {
-    const hits = [];
+    const hits = [], byTag = isTagQuery(q);
     for (const [p, r] of visible()) {
-      const name = p.toLowerCase().includes(q), low = r.text.toLowerCase();
-      const i = low.indexOf(q);
-      const tag = q[0] === '#' && [...r.meta.tags].some(t => t.toLowerCase().startsWith(q.slice(1)));
-      if (name || i >= 0 || tag) hits.push({ p, i, score: name ? 0 : 1 });
+      if (byTag) {
+        if ([...r.meta.tags].some(t => tagMatches(t, q))) hits.push({ p, i: tagAt(r.text, q), score: 0 });
+        continue;
+      }
+      const name = p.toLowerCase().includes(q), i = r.text.toLowerCase().indexOf(q);
+      if (name || i >= 0) hits.push({ p, i, score: name ? 0 : 1 });
     }
     hits.sort((a, b) => a.score - b.score || a.p.localeCompare(b.p));
     box.replaceChildren(...(hits.length ? hits.slice(0, 200).map(({ p, i }) => {
@@ -333,6 +338,40 @@ function drawTree() {
   ];
   const kids = draw(root, '');
   box.replaceChildren(...(kids.length ? kids : [el('p', { class: 'fine' }, 'This folder has no notes yet.')]));
+}
+
+/** Where #tag (or a tag nested under it) first appears in a note, or -1. */
+function tagAt(text, q) {
+  const lines = text.split('\n');
+  let at = 0;
+  for (const line of lines) {
+    const t = tagsIn(line).find(t => tagMatches(t, q));
+    if (t) {
+      const m = new RegExp(`(^|\\s)#${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_/-])`, 'u').exec(line);
+      if (m) return at + m.index + m[1].length;
+    }
+    at += line.length + 1;
+  }
+  return -1;
+}
+/** Every tag in the notes, with how many notes have it. */
+function drawTags(box) {
+  const count = new Map();
+  for (const [p, r] of visible()) {
+    if (isTemplate(p)) continue;
+    for (const t of new Set([...r.meta.tags].map(t => t.toLowerCase()))) {
+      const [name, n] = count.get(t) || [[...r.meta.tags].find(x => x.toLowerCase() === t), 0];
+      count.set(t, [name, n + 1]);
+    }
+  }
+  const rows = [...count.values()].sort((a, b) => a[0].localeCompare(b[0], undefined, { sensitivity: 'base' }));
+  box.replaceChildren(...(rows.length ? rows.map(([name, n]) => el('button', { class: 'hit tagrow', onclick: () => searchTag(name) },
+    el('span', { class: 'tag' }, `#${name}`), el('small', {}, `${n} ${n === 1 ? 'note' : 'notes'}`)))
+    : [el('p', { class: 'fine' }, 'No tags yet. Type #something in any note.')]));
+}
+function searchTag(tag) {
+  $('search').value = `#${tag}`;
+  drawTree();
 }
 
 function drawAside() {
@@ -385,6 +424,7 @@ const MIME = { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 
 const typed = async p => new Blob([await (await vault.assets.get(p).getFile()).arrayBuffer()], { type: MIME[p.split('.').pop().toLowerCase()] || 'application/octet-stream' });
 
 const follow = guard(async (target, kind) => {
+  if (kind === 'tag') return searchTag(target);
   if (/^(https?|mailto):/i.test(target)) return void window.open(target, '_blank', 'noopener,noreferrer');
   if (/^www\./i.test(target)) return void window.open(`https://${target}`, '_blank', 'noopener,noreferrer');
   if (/^[a-z][a-z0-9+.-]+:/i.test(target)) return toast('For safety, only web and mail links can be opened.');
@@ -620,7 +660,7 @@ function drawTasks() {
   if (!list) return;
   const today = ymd(new Date()), week = addDays(today, 7), q = $('tfilter').value.trim().toLowerCase();
   const groups = [['Overdue', t => t.due < today], ['Today', t => t.due === today], ['Next 7 days', t => t.due <= week], ['Later', t => t.due], ['No date', () => true]].map(([n, f]) => ({ n, f, items: [] }));
-  const tasks = allTasks().filter(t => `${t.text} ${t.path}`.toLowerCase().includes(q));
+  const tasks = allTasks().filter(t => isTagQuery(q) ? tagsIn(t.text).some(x => tagMatches(x, q)) : `${t.text} ${t.path}`.toLowerCase().includes(q));
   for (const t of tasks) groups.find(g => g.n === 'No date' ? true : t.due && g.f(t)).items.push(t);
   const fmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
   const row = t => {
@@ -630,7 +670,7 @@ function drawTasks() {
         e.preventDefault();
         editTask(t, raw => { const r = toggleTask(raw, ymd(new Date())); if (r.unsupportedRecur) toast(`No next task was created: “${r.unsupportedRecur}” isn’t a repeat rule this app knows.`); return r.lines; });
       } }),
-      el('div', { class: 'what' }, el('span', {}, renderInline(t.text, (x, k) => { path = null; follow(x, k); })),
+      el('div', { class: 'what' }, el('span', {}, renderInline(t.text, (x, k) => { if (k === 'tag') { $('tfilter').value = `#${x}`; drawTasks(); } else { path = null; follow(x, k); } })),
         el('button', { class: 'from', onclick: () => open_(t.path, { line: t.line }) }, stem(t.path)),
         t.recur && el('span', { class: 'fine' }, `Repeats ${t.recur}`), t.priority < 3 && el('span', { class: 'fine' }, ['Highest', 'High', 'Medium'][t.priority] + ' priority')),
       el('label', { class: `due${t.due && t.due < today ? ' late' : ''}`, title: 'Change due date', onclick: e => { e.preventDefault(); d.showPicker(); } }, t.due ? fmt.format(parseYmd(t.due)) : 'Set date', d));

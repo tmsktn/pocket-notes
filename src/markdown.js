@@ -117,7 +117,18 @@ export function frontmatterEnd(text) {
 const stripCode = s => s.replace(/(`+)(?!`).*?[^`]\1(?!`)/g, m => ' '.repeat(m.length));
 export const WIKILINK = /(!?)\[\[([^\[\]\n|#\\]*)(#[^\[\]\n|\\]*)?(?:\\?\|([^\[\]\n]*))?\]\]/g;
 const MDLINK = /(!?)\[[^\]\n]*\]\(<?([^)>\n]+?)>?(?:\s+"[^"]*")?\)/g;
-const TAG = /(?:^|\s)#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu;
+// A tag is # then letters, digits, _ - or /, with at least one non-digit, after a space or line start.
+export const TAG_BODY = String.raw`[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*`;
+export const TAG_AT = new RegExp(`^#(${TAG_BODY})`, 'u');
+const TAG = new RegExp(`(?:^|\\s)#(${TAG_BODY})`, 'gu');
+/** Inline tags in a line of text, outside code. */
+export const tagsIn = line => [...stripCode(line).matchAll(TAG)].map(m => m[1]);
+/** Whether a search for #query finds this tag: the same tag, or one nested under it. Ignores case. */
+export const isTagQuery = q => new RegExp(`^#${TAG_BODY}$`, 'u').test(q.trim());
+export function tagMatches(tag, query) {
+  const t = tag.toLowerCase().replace(/\/+$/, ''), q = query.trim().toLowerCase().replace(/^#/, '').replace(/\/+$/, '');
+  return !!q && (t === q || t.startsWith(`${q}/`));
+}
 
 /** Tasks, links, tags and headings of one note. */
 export function analyze(text) {
@@ -153,7 +164,7 @@ export function analyze(text) {
       try { p = decodeURIComponent(p); } catch { /* keep as written */ }
       if (p) out.links.push({ target: p, line: num, rel: true });
     }
-    for (const m of s.matchAll(TAG)) out.tags.add(m[1]);
+    for (const t of tagsIn(raw)) out.tags.add(t);
   }
   return out;
 }

@@ -47,6 +47,8 @@ tags: [start]
 
 Some **bold**, *italic*, ==marked== and \`code\`, a [site](https://example.com) and [[Projects/Garden|the garden]] or [[Nowhere]].
 
+Tagged #Work/meeting, not \`#code\` or [#linked](https://example.com).
+
 - [ ] Call the plumber 📅 ${D(-2)}
 - [x] Old thing
 - plain item
@@ -71,7 +73,8 @@ Last line
 `;
 const files = {
   'Welcome.md': welcome,
-  'Projects/Garden.md': '# Garden\r\n\r\nSee [[Welcome]].\r\n- [ ] Water 🔁 every week 📅 ' + D(0) + '\r\n- [ ] Order seeds ⏫ 📅 ' + D(5) + '\r\n',
+  'Projects/Garden.md': '# Garden\r\n\r\nSee [[Welcome]].\r\n- [ ] Water 🔁 every week 📅 ' + D(0) + '\r\n- [ ] Order seeds ⏫ #buy 📅 ' + D(5) + '\r\n',
+  'Shop.md': '#workshop list\n',
   'Mixed.md': 'one\r\ntwo\n- [ ] mixed\r\nend',
   'Templates/Daily.md': '# {{date}}\n\n- [ ] template task\n',
   '.obsidian/app.json': '{}',
@@ -163,6 +166,26 @@ await step('renders Markdown without its syntax, and opening changes nothing', a
   assert.ok(t.includes('Web image not loaded'));
   await shot('note');
   assert.equal(await get('Welcome.md'), welcome);
+});
+await step('tags show as pills and clicking one finds its notes', async () => {
+  assert.deepEqual(await page.locator('.cm-content .md-tag').allInnerTexts(), ['#Work/meeting']);
+  await page.locator('.md-tag').click();
+  assert.equal(await page.locator('#search').inputValue(), '#Work/meeting');
+  assert.deepEqual(await page.locator('#tree .hit').evaluateAll(b => b.map(x => x.firstChild.textContent)), ['Welcome']);
+  await page.locator('#search').fill('#WORK');  // nested and any case, but not #workshop
+  assert.deepEqual(await page.locator('#tree .hit').evaluateAll(b => b.map(x => x.firstChild.textContent)), ['Welcome']);
+  await page.getByRole('button', { name: 'Tags', exact: true }).click();
+  const list = await page.locator('#tree').innerText();
+  for (const s of ['#buy\n1 note', '#start\n1 note', '#Work/meeting\n1 note', '#workshop\n1 note']) assert.ok(list.includes(s), list);
+  await page.locator('.tagrow', { hasText: '#workshop' }).click();
+  assert.deepEqual(await page.locator('#tree .hit').evaluateAll(b => b.map(x => x.firstChild.textContent)), ['Shop']);
+  await page.locator('#search').fill('');
+  await page.keyboard.press('Alt+t'); await page.getByRole('heading', { name: 'Tasks' }).waitFor();
+  await page.locator('#tlist .tag', { hasText: '#buy' }).click();
+  assert.equal(await page.locator('#tfilter').inputValue(), '#buy');
+  assert.deepEqual(await page.locator('#tlist .what > span:first-child').allInnerTexts(), ['Order seeds #buy']);
+  await shot('tags');
+  await openNote('Welcome'); await page.locator('.md-table').waitFor();
 });
 await step('table cells edit in place', async () => {
   await page.locator('[data-cell="1-1"]').click();

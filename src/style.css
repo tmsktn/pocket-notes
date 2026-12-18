@@ -72,6 +72,8 @@ input.title { display: block; width: 100%; border: 0; padding: 0; background: no
 .md-pre, .md-fm { font-family: "Cascadia Code",Consolas,ui-monospace,Menlo,monospace; font-size: .86em; background: var(--code); } .cm-line.md-pre { padding: 0 14px; } .cm-line.md-pre.first { border-radius: 6px 6px 0 0; padding-top: 6px; } .cm-line.md-pre.last { border-radius: 0 0 6px 6px; padding-bottom: 6px; }
 .md-fm * { font-weight: 400 !important; } .icon#more svg { stroke-width: 3; }
 .md-fm, .md-dim { color: var(--soft); }
+.md-tag, .tag { color: var(--accent); background: var(--wash); border-radius: 9px; padding: 0 6px; cursor: pointer; text-decoration: none; font-size: .93em; white-space: nowrap; }
+.tagrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .tagrow small { white-space: nowrap; }
 .link { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; } .link.missing { color: var(--soft); text-decoration-style: dashed; }
 .cm-line.md-li { padding-left: calc(6px + 1.35em + var(--indent) * .35em); text-indent: calc(-1.35em - var(--indent) * .25em); }
 .md-bullet { display: inline-block; width: .8em; text-indent: 0; color: var(--soft); }

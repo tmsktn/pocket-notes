@@ -6,7 +6,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { search, searchKeymap } from '@codemirror/search';
 import { tags as t } from '@lezer/highlight';
-import { WIKILINK, frontmatterEnd, parseTable, formatTable, parseTask, toggleTask, setDue, ymd, addDays } from './markdown.js';
+import { TAG_AT, TAG_BODY, WIKILINK, frontmatterEnd, parseTable, formatTable, parseTask, toggleTask, setDue, ymd, addDays } from './markdown.js';
 
 export const el = (tag, props = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -23,13 +23,21 @@ export const el = (tag, props = {}, ...kids) => {
 
 // --- [[wikilinks]] and ==highlights== as Markdown syntax ---------------------
 const extraSyntax = {
-  defineNodes: ['WikiLink', 'Highlight', 'HighlightMark'],
+  defineNodes: ['WikiLink', 'Highlight', 'HighlightMark', 'Tag'],
   parseInline: [{
     name: 'WikiLink', before: 'Link',
     parse(cx, next, pos) {
       if (next !== 91 && next !== 33) return -1;
       const m = new RegExp(`^${WIKILINK.source}`).exec(cx.slice(pos, cx.end));
       return m && m[0].length > 4 ? cx.addElement(cx.elt('WikiLink', pos, pos + m[0].length)) : -1;
+    },
+  }, {
+    name: 'Tag', before: 'Emphasis',
+    parse(cx, next, pos) {
+      if (next !== 35) return -1;
+      if (pos > cx.offset && !/\s/.test(String.fromCharCode(cx.char(pos - 1)))) return -1;
+      const m = TAG_AT.exec(cx.slice(pos, cx.end));
+      return m ? cx.addElement(cx.elt('Tag', pos, pos + m[0].length)) : -1;
     },
   }, {
     name: 'Highlight', before: 'Emphasis',
@@ -45,7 +53,7 @@ const extraSyntax = {
 };
 
 // --- rendering inline Markdown outside the editor (table cells, task list) ---
-const INLINE = /(`+)(.+?)\1|(!?)\[\[([^\[\]|]+?)(?:\|([^\[\]]*))?\]\]|(!?)\[([^\]]*)\]\(([^)\s]+)[^)]*\)|\*\*(.+?)\*\*|~~(.+?)~~|==(.+?)==|\*([^*\s][^*]*?)\*|(?<!\w)_([^_]+)_(?!\w)|(https?:\/\/[^\s<>)]+)/g;
+const INLINE = new RegExp(String.raw`(\x60+)(.+?)\1|(!?)\[\[([^\[\]|]+?)(?:\|([^\[\]]*))?\]\]|(!?)\[([^\]]*)\]\(([^)\s]+)[^)]*\)|\*\*(.+?)\*\*|~~(.+?)~~|==(.+?)==|\*([^*\s][^*]*?)\*|(?<!\w)_([^_]+)_(?!\w)|(https?:\/\/[^\s<>)]+)|(?<!\S)#(${TAG_BODY})`, 'gu');
 export function renderInline(text, onLink) {
   const out = [];
   let last = 0;
@@ -60,7 +68,8 @@ export function renderInline(text, onLink) {
     else if (m[10]) out.push(el('s', {}, renderInline(m[10], onLink)));
     else if (m[11]) out.push(el('mark', {}, renderInline(m[11], onLink)));
     else if (m[12] || m[13]) out.push(el('em', {}, renderInline(m[12] || m[13], onLink)));
-    else out.push(link(m[14], m[14], 'md'));
+    else if (m[14]) out.push(link(m[14], m[14], 'md'));
+    else out.push(el('a', { class: 'tag', title: `Show #${m[15]}`, onclick: e => { e.preventDefault(); e.stopPropagation(); onLink(m[15], 'tag'); } }, `#${m[15]}`));
   }
   out.push(text.slice(last));
   return out.filter(x => x !== '');
@@ -276,6 +285,11 @@ function decorate(view, hooks) {
         add(Decoration.replace({ widget: new Picture(doc.sliceString(u.from, u.to).replace(/^<|>$/g, ''), /^!\[([^\]]*)/.exec(s)?.[1] || '', hooks) }), n.from, n.to);
         return false;
       }
+    } else if (name === 'Tag') {
+      for (let p = n.node.parent; p; p = p.parent) if (/Link|Image/.test(p.name)) return;
+      const tag = doc.sliceString(n.from + 1, n.to);
+      // While the cursor is on it, it's plain text again; Ctrl+click still follows it.
+      add(Decoration.mark({ class: touches(n.from, n.to) ? 'md-tag-live' : 'md-tag', attributes: { 'data-tag': tag, title: `Notes tagged #${tag}` } }), n.from, n.to);
     } else if (name === 'WikiLink') {
       const s = doc.sliceString(n.from, n.to);
       const w = new RegExp(`^${WIKILINK.source}$`).exec(s);
@@ -437,13 +451,14 @@ export function makeState(text, { hooks, source }) {
   const links = EditorView.domEventHandlers({
     mousedown(e, view) {
       if (e.button) return false;
-      const a = e.target.closest?.('[data-wiki],[data-link]');
+      const a = e.target.closest?.('[data-wiki],[data-link],[data-tag]');
       if (!a || !view.contentDOM.contains(a)) return false;
       const pos = view.posAtDOM(a), sel = view.state.selection.main;
       const editing = view.hasFocus && sel.from <= pos + a.textContent.length && sel.to >= pos;
       if (editing && !(e.ctrlKey || e.metaKey)) return false;
       e.preventDefault();
-      hooks.onLink(a.dataset.wiki ?? a.dataset.link, a.dataset.wiki != null ? 'wiki' : 'md');
+      if (a.dataset.tag != null) hooks.onLink(a.dataset.tag, 'tag');
+      else hooks.onLink(a.dataset.wiki ?? a.dataset.link, a.dataset.wiki != null ? 'wiki' : 'md');
       return true;
     },
     paste(e, view) {
